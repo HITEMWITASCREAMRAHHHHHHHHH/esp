@@ -1,0 +1,150 @@
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+local RunService = game:GetService("RunService")
+local Camera = workspace.CurrentCamera
+
+local Teams = game:GetService("Teams") -- For team info
+
+-- GUI container
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "ESP"
+ScreenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+-- Table to hold ESP elements for each enemy player
+local ESPs = {}
+
+-- Helper to create ESP visuals for a player
+local function createESP(player)
+    local container = Instance.new("Folder")
+    container.Name = player.Name
+    container.Parent = ScreenGui
+
+    -- Box
+    local box = Instance.new("Frame")
+    box.Name = "Box"
+    box.BorderColor3 = Color3.new(1, 0, 0) -- Red box
+    box.BackgroundTransparency = 1
+    box.BorderSizePixel = 2
+    box.Size = UDim2.new(0, 100, 0, 100)
+    box.Visible = false
+    box.Parent = container
+
+    -- Name label
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.Name = "Name"
+    nameLabel.TextColor3 = Color3.new(1, 1, 1)
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.TextStrokeTransparency = 0
+    nameLabel.Font = Enum.Font.SourceSansBold
+    nameLabel.TextSize = 14
+    nameLabel.Size = UDim2.new(0, 100, 0, 20)
+    nameLabel.Visible = false
+    nameLabel.Parent = container
+
+    -- Tracer line from bottom center of screen
+    local tracer = Instance.new("Frame")
+    tracer.Name = "Tracer"
+    tracer.BackgroundColor3 = Color3.new(1, 0, 0)
+    tracer.BorderSizePixel = 0
+    tracer.AnchorPoint = Vector2.new(0.5, 0)
+    tracer.Size = UDim2.new(0, 2, 0, 0) -- height updated dynamically
+    tracer.Visible = false
+    tracer.Parent = container
+
+    ESPs[player] = {
+        container = container,
+        box = box,
+        nameLabel = nameLabel,
+        tracer = tracer,
+    }
+end
+
+-- Create ESP for each enemy player
+local function setupESP()
+    for _, player in pairs(Players:GetPlayers()) do
+        if player ~= LocalPlayer and player.Team ~= LocalPlayer.Team then
+            if not ESPs[player] then
+                createESP(player)
+            end
+        end
+    end
+end
+
+-- Remove ESP for players who left or changed teams
+local function cleanupESP()
+    for player, esp in pairs(ESPs) do
+        if not player.Parent or player.Team == LocalPlayer.Team then
+            esp.container:Destroy()
+            ESPs[player] = nil
+        end
+    end
+end
+
+-- Main update loop
+RunService.RenderStepped:Connect(function()
+    cleanupESP()
+    setupESP()
+
+    local screenCenterX = Camera.ViewportSize.X / 2
+    local screenBottomY = Camera.ViewportSize.Y
+
+    for player, esp in pairs(ESPs) do
+        local character = player.Character
+        local rootPart = character and character:FindFirstChild("HumanoidRootPart")
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        if rootPart and humanoid and humanoid.Health > 0 then
+            local pos, onScreen = Camera:WorldToViewportPoint(rootPart.Position)
+            if onScreen then
+                -- Show visuals
+                esp.box.Visible = true
+                esp.nameLabel.Visible = true
+                esp.tracer.Visible = true
+
+                -- Position box centered on player
+                esp.box.Position = UDim2.new(0, pos.X - esp.box.Size.X.Offset / 2, 0, pos.Y - esp.box.Size.Y.Offset / 2)
+
+                -- Update name label above box
+                esp.nameLabel.Position = UDim2.new(0, pos.X - esp.nameLabel.Size.X.Offset / 2, 0, pos.Y - esp.box.Size.Y.Offset / 2 - 20)
+                esp.nameLabel.Text = player.Name
+
+                -- Update tracer line from bottom center of screen to player
+                local tracerHeight = screenBottomY - pos.Y
+                esp.tracer.Size = UDim2.new(0, 2, 0, tracerHeight)
+                esp.tracer.Position = UDim2.new(0, screenCenterX, 0, pos.Y)
+                esp.tracer.Rotation = 0
+
+            else
+                esp.box.Visible = false
+                esp.nameLabel.Visible = false
+                esp.tracer.Visible = false
+            end
+        else
+            esp.box.Visible = false
+            esp.nameLabel.Visible = false
+            esp.tracer.Visible = false
+        end
+    end
+end)
+
+-- Update ESP on team changes or players added
+Players.PlayerAdded:Connect(function(player)
+    player:GetPropertyChangedSignal("Team"):Connect(function()
+        cleanupESP()
+        setupESP()
+    end)
+    cleanupESP()
+    setupESP()
+end)
+Players.PlayerRemoving:Connect(function(player)
+    if ESPs[player] then
+        ESPs[player].container:Destroy()
+        ESPs[player] = nil
+    end
+end)
+LocalPlayer:GetPropertyChangedSignal("Team"):Connect(function()
+    cleanupESP()
+    setupESP()
+end)
+
+-- Initial setup
+setupESP()
